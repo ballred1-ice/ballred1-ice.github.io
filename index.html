@@ -376,7 +376,7 @@
       // This is the URL we'd normally hit. Rename this to iframeSrc if trying to mimic current behavior.
       let landingPageSrc = envUrl + "/sf/esign_event/auth/iframe_landing_page?token=" + token;
       // Experimental change to directly embed EE.
-      let iframeSrc = envUrl + "/sf/esign_event/auth/sso?token=" + token;
+      let iframeSrc = envUrl + "/sf/esign_event/auth/sso?iframe=true&token=" + token;
       if (openInSeparateWindow) {
         iframeSrc += "&openInSeparateWindow=true";
       }
