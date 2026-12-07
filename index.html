@@ -422,6 +422,17 @@
     function returnToInputs() {
       window.location.href = "https://ballred1-ice.github.io";
     }
+
+    window.addEventListener("message", (event) => {
+      const data = event.data;
+      const ours = data && typeof data === "object" && data.source === "simplifile-esign-event";
+      if (!ours) {
+        console.debug("[iframe test] other message from", event.origin, data);
+        return;
+      }
+      const { source, message, ...extra } = data;
+      console.log(`[EE] ${message}`, "from", event.origin, Object.keys(extra).length ? extra : "");
+    }
   </script>
 </body>
 </html>
