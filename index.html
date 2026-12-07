@@ -422,7 +422,8 @@
     function returnToInputs() {
       window.location.href = "https://ballred1-ice.github.io";
     }
-
+    
+    // Listen for messages coming from embedded EE page
     window.addEventListener("message", (event) => {
       const data = event.data;
       const ours = data && typeof data === "object" && data.source === "simplifile-esign-event";
