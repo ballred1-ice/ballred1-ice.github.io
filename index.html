@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -74,6 +73,12 @@
       font-weight: 500;
       margin-bottom: 8px;
       font-size: 13px;
+    }
+
+    .field-hint {
+      margin-top: 6px;
+      color: var(--text-muted);
+      font-size: 12px;
     }
 
     .radio-group {
@@ -157,6 +162,8 @@
       font-size: 13px;
       cursor: pointer;
     }
+
+    .checkbox-field.disabled label { color: var(--text-muted); cursor: not-allowed; }
 
     .checkbox-hint { color: var(--text-muted); }
 
@@ -281,15 +288,30 @@
         </div>
 
         <div class="field">
+          <label class="field-label">Embed mode</label>
+          <div class="radio-group">
+            <div class="radio-option">
+              <input type="radio" id="ssoMode" name="mode" value="sso" checked>
+              <label for="ssoMode">Direct /sso</label>
+            </div>
+            <div class="radio-option">
+              <input type="radio" id="landingMode" name="mode" value="landing">
+              <label for="landingMode">Landing page</label>
+            </div>
+          </div>
+          <div class="field-hint">Direct /sso needs the enableIframeEmbedding live config on.</div>
+        </div>
+
+        <div class="field">
           <label class="field-label" for="tokenInput">Token</label>
           <input id="tokenInput" class="text-input" type="text" placeholder="Paste SSO token here" autocomplete="off" spellcheck="false">
           <div class="field-error" id="tokenError">Token is required.</div>
         </div>
 
         <div class="field">
-          <div class="checkbox-field">
+          <div class="checkbox-field" id="openInSeparateWindowField">
             <input type="checkbox" id="openInSeparateWindowInput" name="openInSeparateWindow" value="true">
-            <label for="openInSeparateWindowInput">Open in separate window</label>
+            <label for="openInSeparateWindowInput">Open in separate window <span class="checkbox-hint">(landing page only)</span></label>
           </div>
         </div>
 
@@ -303,6 +325,10 @@
         <div class="status-item">
           <span class="status-label">Env</span>
           <span class="env-badge" id="statusEnv"></span>
+        </div>
+        <div class="status-item">
+          <span class="status-label">Mode</span>
+          <span class="status-value" id="statusMode"></span>
         </div>
         <div class="status-item">
           <span class="status-label">Token</span>
@@ -321,6 +347,23 @@
   </div>
 
   <script>
+    // Registered before the iframe exists so the first PAGE_OPENED isn't missed
+    window.addEventListener("message", (event) => {
+      const data = event.data;
+      const ours = data && typeof data === "object" && data.source === "simplifile-esign-event";
+      if (!ours) {
+        console.debug("[iframe test] other message from", event.origin, data);
+        return;
+      }
+      const { source, message, ...extra } = data;
+      console.log(
+        `%c[EE] ${message}`,
+        "color: #fff; background: #2e7d32; padding: 1px 6px; border-radius: 3px",
+        "from", event.origin,
+        Object.keys(extra).length ? extra : ""
+      );
+    });
+
     // q1 pointed to ea.simplifile.q1... before. Removing to test something.
     const ENV_URLS = {
       local: "http://localhost",
@@ -328,17 +371,23 @@
       i1: "https://simplifile.i1.intcx.net"
     };
 
+    const MODE_LABELS = {
+      sso: "direct /sso",
+      landing: "landing page"
+    };
+
     window.onload = function () {
       const urlParams = new URLSearchParams(window.location.search);
       const env = urlParams.get("env");
       const token = urlParams.get("token");
+      const mode = urlParams.get("mode") === "landing" ? "landing" : "sso";
       const openInSeparateWindow = urlParams.get("openInSeparateWindow") === "true";
       const envUrl = ENV_URLS[env];
 
-      console.debug("envUrl=" + envUrl + ", token=" + token);
+      console.debug("envUrl=" + envUrl + ", mode=" + mode + ", token=" + token);
 
       if (envUrl && token) {
-        showIframeView(env, token, envUrl, openInSeparateWindow);
+        showIframeView(env, token, envUrl, mode, openInSeparateWindow);
       } else {
         showFormView();
       }
@@ -359,29 +408,50 @@
         }
       };
       tokenInput.addEventListener("input", refreshApplyState);
+
+      // "Open in separate window" is a landing-page option; direct /sso ignores it
+      const separateWindowInput = document.getElementById("openInSeparateWindowInput");
+      const separateWindowField = document.getElementById("openInSeparateWindowField");
+      const refreshModeState = () => {
+        const isLanding = getSelectedRadioOrCheckboxValue("mode") === "landing";
+        separateWindowInput.disabled = !isLanding;
+        separateWindowField.classList.toggle("disabled", !isLanding);
+        if (!isLanding) {
+          separateWindowInput.checked = false;
+        }
+      };
+      document.querySelectorAll('input[name="mode"]').forEach((input) => {
+        input.addEventListener("change", refreshModeState);
+      });
+      refreshModeState();
+
       tokenInput.focus();
     }
 
-    function showIframeView(env, token, envUrl, openInSeparateWindow) {
+    function showIframeView(env, token, envUrl, mode, openInSeparateWindow) {
       const iframeContainer = document.getElementById("iframeContainer");
       document.getElementById("statusEnv").textContent = env;
+      document.getElementById("statusMode").textContent = MODE_LABELS[mode];
       const statusToken = document.getElementById("statusToken");
       statusToken.textContent = truncateToken(token);
       statusToken.title = token;
 
-      if (openInSeparateWindow) {
-        document.getElementById("statusFlags").textContent = "openInSeparateWindow";
-        document.getElementById("statusFlagsItem").hidden = false;
+      let iframeSrc;
+      if (mode === "landing") {
+        iframeSrc = envUrl + "/sf/esign_event/auth/iframe_landing_page?token=" + encodeURIComponent(token);
+        if (openInSeparateWindow) {
+          iframeSrc += "&openInSeparateWindow=true";
+          document.getElementById("statusFlags").textContent = "openInSeparateWindow";
+          document.getElementById("statusFlagsItem").hidden = false;
+        }
+      } else {
+        iframeSrc = envUrl + "/sf/esign_event/auth/sso?token=" + encodeURIComponent(token) + "&iframe=true";
       }
 
-      let iframeSrc = envUrl + "/sf/esign_event/auth/iframe_landing_page?token=" + token;
-      // Experimental change to directly embed EE.
-      // let iframeSrc = envUrl + "/sf/esign_event/auth/sso?iframe=true&token=" + token;
-      if (openInSeparateWindow) {
-        iframeSrc += "&openInSeparateWindow=true";
-      }
       console.debug("Loading iframe: " + iframeSrc);
       const newIFrame = document.createElement("iframe");
+      // What we'll ask integrators to set; needed for RON audio/video and screen share
+      newIFrame.setAttribute("allow", "camera; microphone; display-capture; fullscreen");
       newIFrame.setAttribute("src", iframeSrc);
       iframeContainer.appendChild(newIFrame);
 
@@ -410,8 +480,9 @@
       }
 
       const env = getSelectedRadioOrCheckboxValue("env");
-      let url = "https://ballred1-ice.github.io/?env=" + env + "&token=" + token;
-      if (getSelectedRadioOrCheckboxValue("openInSeparateWindow") === "true") {
+      const mode = getSelectedRadioOrCheckboxValue("mode");
+      let url = "https://ballred1-ice.github.io/?env=" + env + "&mode=" + mode + "&token=" + encodeURIComponent(token);
+      if (mode === "landing" && getSelectedRadioOrCheckboxValue("openInSeparateWindow") === "true") {
         url += "&openInSeparateWindow=true";
       }
       console.debug("Redirecting to " + url);
@@ -421,18 +492,6 @@
     function returnToInputs() {
       window.location.href = "https://ballred1-ice.github.io";
     }
-    
-    // Listen for messages coming from embedded EE page
-    window.addEventListener("message", (event) => {
-      const data = event.data;
-      const ours = data && typeof data === "object" && data.source === "simplifile-esign-event";
-      if (!ours) {
-        console.debug("[iframe test] other message from", event.origin, data);
-        return;
-      }
-      const { source, message, ...extra } = data;
-      console.log(`[EE] ${message}`, "from", event.origin, Object.keys(extra).length ? extra : "");
-    });
   </script>
 </body>
 </html>
